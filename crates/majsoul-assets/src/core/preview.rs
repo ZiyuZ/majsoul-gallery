@@ -3,8 +3,9 @@ use super::{
     index::{cache_dir, digest, fingerprint},
 };
 use anyhow::{Context, Result, bail};
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use serde::Serialize;
-use std::fs;
+use std::{fs, io::{BufWriter, Write}};
 use unity_rs_core::{sprite::SpriteReadLimits, studio::Studio, texture::TextureReadLimits};
 
 #[derive(Serialize)]
@@ -83,7 +84,7 @@ pub fn decode(library: &Library, resource: &Resource) -> Result<Preview> {
     }
     fs::create_dir_all(cache_dir())?;
     let mut temp = tempfile::NamedTempFile::new_in(cache_dir())?;
-    image.write_to(temp.as_file_mut(), image::ImageFormat::Png)?;
+    write_png(temp.as_file_mut(), &image)?;
     temp.persist(&cache)?;
     let kind = if sprite {
         "Sprite 裁切"
@@ -100,6 +101,14 @@ pub fn decode(library: &Library, resource: &Resource) -> Result<Preview> {
         kind,
         cached: false,
     })
+}
+
+pub(crate) fn write_png(file: &mut fs::File, image: &image::RgbaImage) -> Result<()> {
+    let mut writer = BufWriter::with_capacity(64 * 1024, file);
+    let encoder = PngEncoder::new_with_quality(&mut writer, CompressionType::Fast, FilterType::Sub);
+    image.write_with_encoder(encoder)?;
+    writer.flush()?;
+    Ok(())
 }
 
 fn decode_font(library: &Library, resource: &Resource) -> Result<Preview> {

@@ -54,7 +54,7 @@ impl Gallery {
             self.import_generation += 1;
             self.import_job = None;
             self.import_state.stage = Stage::Choose;
-            if self.library.root.as_os_str().is_empty() {
+            if self.library.root.as_os_str().is_empty() || self.library.status != "complete" {
                 cx.notify();
                 return;
             }
@@ -157,6 +157,8 @@ impl Gallery {
         };
         match crate::importer::start(&path, &model::state_dir(), full) {
             Ok(job) => {
+                self.preferences.installation = Some(path.clone());
+                self.persist_preferences();
                 self.import_job = Some(job);
                 self.import_state.stage = Stage::Running;
             }
@@ -193,6 +195,7 @@ impl Gallery {
                                 this.import_job = None;
                                 this.preferences.installation =
                                     event["source"].as_str().map(PathBuf::from);
+                                this.persist_preferences();
                                 if let Some(assets) = event["assets"].as_str() {
                                     this.load(PathBuf::from(assets), cx);
                                 } else {

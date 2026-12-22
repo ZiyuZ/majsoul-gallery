@@ -45,9 +45,13 @@ impl Canvas {
             "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='1600' height='{height}'><rect width='1600' height='{height}' fill='#f4f6f8'/><g font-family='Microsoft YaHei UI, Noto Sans CJK SC, sans-serif'>{}</g></svg>",
             self.body
         );
-        let mut options = resvg::usvg::Options::default();
-        options.fontdb_mut().load_system_fonts();
-        let tree = resvg::usvg::Tree::from_str(&svg, &options)?;
+        let options = resvg::usvg::Options::default();
+        let fonts = resvg::usvg::FontdbResolver::system();
+        let resolvers = resvg::usvg::Resolvers {
+            font: &fonts,
+            ..Default::default()
+        };
+        let tree = resvg::usvg::Tree::from_str(&svg, &options, &resolvers)?;
         let mut pixels = resvg::tiny_skia::Pixmap::new(1600, height).context("无法分配图表画布")?;
         resvg::render(
             &tree,

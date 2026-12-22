@@ -4,7 +4,7 @@ use super::{
     index::{data_dir, digest, fingerprint},
     lua,
 };
-use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
+use aes::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
@@ -56,7 +56,7 @@ pub fn decode(payload: &[u8]) -> Result<Vec<u8>> {
     )?;
     let plain =
         cbc::Decryptor::<aes::Aes128>::new(b"wrelupqezdfrqdsd".into(), b"sfaqweertfvfdxad".into())
-            .decrypt_padded_mut::<Pkcs7>(&mut encrypted)
+            .decrypt_padded::<Pkcs7>(&mut encrypted)
             .map_err(|_| anyhow::anyhow!("本地配置 AES 校验失败；可能是不同版本的编码"))?;
     Ok(plain.to_vec())
 }

@@ -7,11 +7,11 @@ use std::{
     collections::{BTreeMap, VecDeque},
     ops::Deref,
     path::PathBuf,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Condvar, Mutex, OnceLock},
 };
 use unity_rs_core::{loader::AssetLoadOptions, studio::Studio};
-const BUDGET: u64 = 512 * 1024 * 1024;
-#[derive(Clone, PartialEq, Eq)]
+const BUDGET: u64 = 1024 * 1024 * 1024;
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     path: PathBuf,
     unity: String,
@@ -55,9 +55,55 @@ struct Entry {
     bundle: Arc<Bundle>,
     weight: u64,
 }
+struct InFlight {
+    result: Mutex<Option<std::result::Result<Arc<Bundle>, String>>>,
+    ready: Condvar,
+}
+impl InFlight {
+    fn new() -> Self {
+        Self {
+            result: Mutex::new(None),
+            ready: Condvar::new(),
+        }
+    }
+    fn complete(&self, outcome: std::result::Result<Arc<Bundle>, String>) {
+        let mut guard = self.result.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(outcome);
+            self.ready.notify_all();
+        }
+    }
+    fn wait(&self) -> Result<Arc<Bundle>> {
+        let mut guard = self.result.lock().unwrap_or_else(|e| e.into_inner());
+        while guard.is_none() {
+            guard = self.ready.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+        match guard.as_ref().unwrap() {
+            Ok(bundle) => Ok(bundle.clone()),
+            Err(msg) => anyhow::bail!("{msg}"),
+        }
+    }
+}
+struct InFlightGuard {
+    key: Key,
+    flight: Arc<InFlight>,
+    finished: bool,
+}
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+            c.in_flight.remove(&self.key);
+            drop(c);
+            self.flight
+                .complete(Err("资源包加载被意外中断".to_owned()));
+        }
+    }
+}
 #[derive(Default)]
 struct Cache {
     entries: VecDeque<Entry>,
+    in_flight: BTreeMap<Key, Arc<InFlight>>,
     bytes: u64,
     hits: u64,
     loads: u64,
@@ -94,78 +140,114 @@ pub fn open(library: &Library, name: &str) -> Result<Arc<Bundle>> {
         unity: library.index.unity.clone(),
         stamp,
     };
-    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(i) = c.entries.iter().position(|e| e.key == key) {
-        let entry = c.entries.remove(i).unwrap();
-        let bundle = entry.bundle.clone();
-        c.entries.push_back(entry);
-        c.hits += 1;
-        return Ok(bundle);
-    }
-    // Discard stale versions of the same bundle before loading its replacement.
-    let mut i = 0;
-    while i < c.entries.len() {
-        if c.entries[i].key.path == key.path {
-            let old = c.entries.remove(i).unwrap();
-            c.bytes -= old.weight;
-        } else {
-            i += 1;
+    let flight = {
+        let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = c.entries.iter().position(|e| e.key == key) {
+            let entry = c.entries.remove(i).unwrap();
+            let bundle = entry.bundle.clone();
+            c.entries.push_back(entry);
+            c.hits += 1;
+            return Ok(bundle);
         }
-    }
-    // Loading is serialized to prevent two workers expanding the same cache miss.
-    // Texture decoding/PNG encoding happens after this lock is released.
-    let studio = Studio::open_with_options(
-        &key.path,
-        AssetLoadOptions {
-            unity_version_override: Some(key.unity.parse()?),
-            ..Default::default()
-        },
-    )?;
-    let expanded = studio
-        .collection()
-        .serialized_files()
-        .iter()
-        .map(|f| f.file.region().len())
-        .sum::<u64>()
-        + studio.resources().map(|r| r.byte_size()).sum::<u64>();
-    // Reserve for metadata/JSON and the Unity reader's own decoded Sprite-page cache.
-    let sprite_reserve = if studio.objects().any(|o| o.class_id() == 213) {
-        256 * 1024 * 1024
-    } else {
-        0
-    };
-    let weight = expanded
-        .saturating_add(studio.object_count() as u64 * 512)
-        .saturating_add(16 * 1024 * 1024)
-        .saturating_add(sprite_reserve);
-    let bundle = Arc::new(Bundle {
-        studio,
-        json: Mutex::new(BTreeMap::new()),
-    });
-    c.loads += 1;
-    if weight <= BUDGET {
-        while c.bytes + weight > BUDGET {
-            // Keep entries currently used by decoders, so another worker can
-            // still share them instead of opening the same bundle again.
-            if let Some(i) = c
-                .entries
-                .iter()
-                .position(|e| Arc::strong_count(&e.bundle) == 1)
-            {
+        if let Some(existing) = c.in_flight.get(&key) {
+            let existing = existing.clone();
+            drop(c);
+            return existing.wait();
+        }
+        // Discard stale versions of the same bundle before loading its replacement.
+        let mut i = 0;
+        while i < c.entries.len() {
+            if c.entries[i].key.path == key.path {
                 let old = c.entries.remove(i).unwrap();
                 c.bytes -= old.weight;
             } else {
-                return Ok(bundle);
+                i += 1;
             }
         }
-        c.bytes += weight;
-        c.entries.push_back(Entry {
-            key,
-            bundle: bundle.clone(),
-            weight,
+        let flight = Arc::new(InFlight::new());
+        c.in_flight.insert(key.clone(), flight.clone());
+        flight
+    };
+    let mut guard = InFlightGuard {
+        key: key.clone(),
+        flight: flight.clone(),
+        finished: false,
+    };
+    // Load and decompress outside the global cache lock so distinct bundles run in parallel.
+    let loaded = (|| -> Result<(Arc<Bundle>, u64)> {
+        let studio = Studio::open_with_options(
+            &key.path,
+            AssetLoadOptions {
+                unity_version_override: Some(key.unity.parse()?),
+                ..Default::default()
+            },
+        )?;
+        let expanded = studio
+            .collection()
+            .serialized_files()
+            .iter()
+            .map(|f| f.file.region().len())
+            .sum::<u64>()
+            + studio.resources().map(|r| r.byte_size()).sum::<u64>();
+        // Reserve for metadata/JSON and the Unity reader's own decoded Sprite-page cache.
+        let sprite_reserve = if studio.objects().any(|o| o.class_id() == 213) {
+            256 * 1024 * 1024
+        } else {
+            0
+        };
+        let weight = expanded
+            .saturating_add(studio.object_count() as u64 * 512)
+            .saturating_add(16 * 1024 * 1024)
+            .saturating_add(sprite_reserve);
+        let bundle = Arc::new(Bundle {
+            studio,
+            json: Mutex::new(BTreeMap::new()),
         });
+        Ok((bundle, weight))
+    })();
+    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+    c.in_flight.remove(&key);
+    match loaded {
+        Ok((bundle, weight)) => {
+            c.loads += 1;
+            if weight <= BUDGET {
+                let mut fits = true;
+                while c.bytes + weight > BUDGET {
+                    // Keep entries currently used by decoders, so another worker can
+                    // still share them instead of opening the same bundle again.
+                    if let Some(i) = c
+                        .entries
+                        .iter()
+                        .position(|e| Arc::strong_count(&e.bundle) == 1)
+                    {
+                        let old = c.entries.remove(i).unwrap();
+                        c.bytes -= old.weight;
+                    } else {
+                        fits = false;
+                        break;
+                    }
+                }
+                if fits {
+                    c.bytes += weight;
+                    c.entries.push_back(Entry {
+                        key,
+                        bundle: bundle.clone(),
+                        weight,
+                    });
+                }
+            }
+            drop(c);
+            guard.finished = true;
+            flight.complete(Ok(bundle.clone()));
+            Ok(bundle)
+        }
+        Err(err) => {
+            drop(c);
+            guard.finished = true;
+            flight.complete(Err(format!("{err:#}")));
+            Err(err)
+        }
     }
-    Ok(bundle)
 }
 #[cfg(test)]
 mod tests {

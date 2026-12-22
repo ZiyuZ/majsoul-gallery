@@ -55,7 +55,7 @@ jobs:
           Copy-Item -LiteralPath '.local/target/release/majsoul-gallery.exe', 'README.md', 'LICENSE' -Destination $package.FullName
           Compress-Archive -Path "$($package.FullName)/*" -DestinationPath ".local/dist/$name.zip"
 
-      - name: Create release draft
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -65,6 +65,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:RELEASE_TAG $archive --clobber
           } else {
-            gh release create $env:RELEASE_TAG $archive --verify-tag --draft --title $env:RELEASE_TAG --generate-notes
+            gh release create $env:RELEASE_TAG $archive --verify-tag --title $env:RELEASE_TAG --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

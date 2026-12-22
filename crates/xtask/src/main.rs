@@ -44,7 +44,10 @@ fn main() -> Result<()> {
 }
 
 fn checksum(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn verify_archive(bytes: &[u8]) -> Result<()> {

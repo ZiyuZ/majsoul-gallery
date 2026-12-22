@@ -74,7 +74,10 @@ pub fn settings() -> Settings {
         .unwrap_or_default()
 }
 pub fn digest(bytes: impl AsRef<[u8]>) -> String {
-    format!("{:x}", Sha256::digest(bytes.as_ref()))
+    Sha256::digest(bytes.as_ref())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 pub fn fingerprint(path: &Path) -> Result<(u64, u64)> {
     let m = fs::metadata(path)?;

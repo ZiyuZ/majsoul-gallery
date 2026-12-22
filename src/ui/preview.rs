@@ -166,7 +166,7 @@ impl Gallery {
             })
             .overflow_hidden()
             .cursor(CursorStyle::OpenHand)
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 let delta = f32::from(event.delta.pixel_delta(px(20.)).y);
                 this.preview_scale = (this.preview_scale * (delta * 0.003).exp()).clamp(0.1, 8.);
                 cx.stop_propagation();

@@ -400,16 +400,26 @@ impl Gallery {
                 this.loading = false;
                 match result {
                     Ok(lib) => {
+                        let incomplete = lib.status != "complete";
                         this.account.refresh_library(&lib);
                         this.library = Arc::new(lib);
                         this.selected = None;
                         this.illustration = None;
                         this.skin = 0;
                         this.collection_key.clear();
-                        this.modal = None;
-                        if !this.startup_checked {
+                        if incomplete {
                             this.startup_checked = true;
-                            this.check_installation_updates(cx);
+                            if let Some(source) = this.preferences.installation.clone() {
+                                this.begin_import(source, cx);
+                            } else {
+                                this.discover_installation(cx);
+                            }
+                        } else {
+                            this.modal = None;
+                            if !this.startup_checked {
+                                this.startup_checked = true;
+                                this.check_installation_updates(cx);
+                            }
                         }
                         #[cfg(debug_assertions)]
                         if let Ok(id) = std::env::var("MAJSOUL_GALLERY_PREVIEW_SKIN")

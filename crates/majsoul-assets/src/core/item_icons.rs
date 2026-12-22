@@ -99,7 +99,7 @@ pub fn decode_items(library: &Library, names: &Names, items: &[NamedItem]) -> Ve
                     .context("物品图标像素无效")?;
                 fs::create_dir_all(cache_dir())?;
                 let mut temp = tempfile::NamedTempFile::new_in(cache_dir())?;
-                image.write_to(temp.as_file_mut(), image::ImageFormat::Png)?;
+                super::preview::write_png(temp.as_file_mut(), &image)?;
                 temp.persist(&cache)?;
                 Ok((cache.to_string_lossy().into(), false))
             })();

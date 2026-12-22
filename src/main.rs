@@ -136,7 +136,7 @@ fn main() {
             gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| ui::Gallery::new(window, cx))
             })
-            .expect("无法打开雀魂藏馆窗口");
+            .detach_and_log_err(cx);
             cx.activate(true);
         });
 }

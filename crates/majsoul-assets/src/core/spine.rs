@@ -146,7 +146,7 @@ pub fn preview_texture(
     image::imageops::flip_vertical_in_place(&mut image);
     fs::create_dir_all(cache_dir())?;
     let mut temp = tempfile::NamedTempFile::new_in(cache_dir())?;
-    image.write_to(temp.as_file_mut(), image::ImageFormat::Png)?;
+    preview::write_png(temp.as_file_mut(), &image)?;
     temp.persist(&cache)?;
     Ok(preview::Preview {
         media: "image".into(),

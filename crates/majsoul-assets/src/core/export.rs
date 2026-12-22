@@ -1258,36 +1258,52 @@ pub fn run_with_options(
                     .cmp(&bundle_keys.get(&b.2))
                     .then(a.2.cmp(&b.2))
             });
-            let mut completed = 0;
-            for batch in planned.chunks(2) {
-                if task.cancelled() {
-                    break;
-                }
-                task.update(&export_label, done + completed, total, &batch[0].0.path);
-                let decode_one = |job: &(&Resource, String, String)| {
-                    image_asset(lib, names, job.0, &root, &job.2, options)
-                };
-                let results = if batch.len() == 1 {
-                    vec![decode_one(&batch[0])]
-                } else {
-                    std::thread::scope(|scope| {
-                        let workers = batch
-                            .iter()
-                            .map(|job| scope.spawn(|| decode_one(job)))
-                            .collect::<Vec<_>>();
-                        workers
-                            .into_iter()
-                            .map(|worker| {
-                                worker
-                                    .join()
-                                    .unwrap_or_else(|_| Err(anyhow::anyhow!("图片处理线程异常")))
+            if !planned.is_empty() && !task.cancelled() {
+                let worker_count = std::thread::available_parallelism()
+                    .map(usize::from)
+                    .unwrap_or(4)
+                    .clamp(2, 8)
+                    .min(planned.len());
+                let next_idx = std::sync::atomic::AtomicUsize::new(0);
+                let completed = std::sync::atomic::AtomicUsize::new(0);
+                let root_ref = &root;
+                let export_label_ref = &export_label;
+                let planned_ref = &planned;
+                let batches = std::thread::scope(|scope| {
+                    let workers = (0..worker_count)
+                        .map(|_| {
+                            scope.spawn(|| {
+                                let mut local = Vec::new();
+                                loop {
+                                    if task.cancelled() {
+                                        break;
+                                    }
+                                    let idx = next_idx
+                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let Some(job) = planned_ref.get(idx) else {
+                                        break;
+                                    };
+                                    let result =
+                                        image_asset(lib, names, job.0, root_ref, &job.2, options);
+                                    let finished = completed
+                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                        + 1;
+                                    task.update(export_label_ref, done + finished, total, &job.0.path);
+                                    local.push((job.2.clone(), result));
+                                }
+                                local
                             })
-                            .collect::<Vec<_>>()
-                    })
-                };
-                for ((_, _, file), result) in batch.iter().zip(results) {
-                    image_results.insert(file.clone(), result);
-                    completed += 1;
+                        })
+                        .collect::<Vec<_>>();
+                    workers
+                        .into_iter()
+                        .map(|worker| worker.join().unwrap_or_default())
+                        .collect::<Vec<_>>()
+                });
+                for local in batches {
+                    for (file, result) in local {
+                        image_results.insert(file, result);
+                    }
                 }
             }
         }
