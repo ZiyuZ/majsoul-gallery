@@ -133,13 +133,25 @@ impl Gallery {
                         ),
                 )
                 .child(
-                    h_flex().gap_3().flex_shrink_0().items_start().children(
-                        self.library
-                            .characters
-                            .iter()
-                            .take(preview_count)
-                            .enumerate()
-                            .map(|(index, character)| {
+                    h_flex().gap_3().flex_shrink_0().items_start().children({
+                        let characters: Vec<(usize, &model::Character)> =
+                            if self.home_characters_descending {
+                                self.library
+                                    .characters
+                                    .iter()
+                                    .enumerate()
+                                    .rev()
+                                    .take(preview_count)
+                                    .collect()
+                            } else {
+                                self.library
+                                    .characters
+                                    .iter()
+                                    .enumerate()
+                                    .take(preview_count)
+                                    .collect()
+                            };
+                        characters.into_iter().map(|(index, character)| {
                                 v_flex()
                                     .id(("home-character", index))
                                     .w(px(preview_width))
@@ -173,8 +185,8 @@ impl Gallery {
                                             .truncate()
                                             .child(character.name.clone()),
                                     )
-                            }),
-                    ),
+                            })
+                    }),
                 )
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("分类"));
         let categories = [

@@ -274,54 +274,7 @@ impl Gallery {
             return self.export_dialog(p, cx);
         }
         if self.modal == Some(Modal::Settings) {
-            return FormDialog::new(
-                text::SETTINGS,
-                "外观与素材来源",
-                v_flex()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child("主题")
-                            .child(
-                                Button::new("settings-theme")
-                                    .outline()
-                                    .icon(if self.dark {
-                                        IconName::Moon
-                                    } else {
-                                        IconName::Sun
-                                    })
-                                    .label(if self.dark { "深色" } else { "浅色" })
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.toggle_theme(window, cx)
-                                    })),
-                            ),
-                    )
-                    .child(
-                        v_flex().gap_2().child("雀魂安装位置").child(
-                            div().text_xs().text_color(p.muted).child(
-                                self.preferences
-                                    .installation
-                                    .as_ref()
-                                    .map(|p| model::display_path(p))
-                                    .unwrap_or_else(|| "尚未设置".into()),
-                            ),
-                        ),
-                    )
-                    .child(
-                        Button::new("settings-source")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label("管理素材来源")
-                            .on_click(cx.listener(|this, _, _, cx| this.open_package(cx))),
-                    ),
-                div(),
-                p,
-            )
-            .back(self.dialog_back(cx))
-            .no_actions()
-            .into_any_element();
+            return self.settings_dialog(p, cx);
         }
         let stage = self.import_state.stage;
         let busy = matches!(stage, Stage::Discovering | Stage::Running) || self.loading;
@@ -408,9 +361,243 @@ impl Gallery {
             actions,
             p,
         )
-        .when(!self.library.root.as_os_str().is_empty(), |dialog| {
-            dialog.back(self.dialog_back(cx))
-        })
+        .when(
+            !self.library.root.as_os_str().is_empty() && self.library.status == "complete",
+            |dialog| dialog.back(self.dialog_back(cx)),
+        )
+        .into_any_element()
+    }
+
+    fn settings_dialog(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let section = |title: &'static str, rows: Vec<AnyElement>| -> AnyElement {
+            let mut card = v_flex()
+                .rounded_lg()
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.border)
+                .overflow_hidden();
+            for (index, row) in rows.into_iter().enumerate() {
+                if index > 0 {
+                    card = card.child(div().h(px(1.)).bg(p.border));
+                }
+                card = card.child(row);
+            }
+            v_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .px_1()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.muted)
+                        .child(title),
+                )
+                .child(card)
+                .into_any_element()
+        };
+        let row = |title: &'static str, subtitle: &'static str, control: AnyElement| -> AnyElement {
+            h_flex()
+                .px_4()
+                .py_3()
+                .gap_4()
+                .items_center()
+                .justify_between()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(title),
+                        )
+                        .child(div().text_xs().text_color(p.muted).child(subtitle)),
+                )
+                .child(control)
+                .into_any_element()
+        };
+        let theme_group = ButtonGroup::new("settings-theme-group")
+            .outline()
+            .compact()
+            .children([
+                Button::new("settings-theme-light")
+                    .small()
+                    .icon(IconName::Sun)
+                    .label("浅色")
+                    .selected(!self.dark)
+                    .on_click(cx.listener(|this, _, window, cx| this.set_theme(false, window, cx))),
+                Button::new("settings-theme-dark")
+                    .small()
+                    .icon(IconName::Moon)
+                    .label("深色")
+                    .selected(self.dark)
+                    .on_click(cx.listener(|this, _, window, cx| this.set_theme(true, window, cx))),
+            ])
+            .into_any_element();
+        let appearance = section(
+            "外观与界面",
+            vec![
+                row("主题模式", "切换浅色或深色界面外观", theme_group),
+                row(
+                    "紧凑侧边栏",
+                    "收窄左侧导航栏，留出更多图鉴浏览空间",
+                    gpui_kit::component::switch::Switch::new("settings-sidebar-compact")
+                        .checked(self.sidebar_compact)
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            this.sidebar_compact = *checked;
+                            this.persist_preferences();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ),
+            ],
+        );
+        let browsing = section(
+            "浏览与展示",
+            vec![
+                row(
+                    "首页角色倒序",
+                    "在概览页将最新推出的角色排在最前面",
+                    gpui_kit::component::switch::Switch::new("settings-home-desc")
+                        .checked(self.home_characters_descending)
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            this.home_characters_descending = *checked;
+                            this.persist_preferences();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ),
+                row(
+                    "图鉴默认倒序",
+                    "角色、服饰、装扮等列表默认按新到旧排列",
+                    gpui_kit::component::switch::Switch::new("settings-list-desc")
+                        .checked(self.descending)
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            this.descending = *checked;
+                            this.collection_key.clear();
+                            this.persist_preferences();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ),
+                row(
+                    "服饰按角色分组",
+                    "在服饰页按角色归类展示，关闭后改为平铺画廊",
+                    gpui_kit::component::switch::Switch::new("settings-skins-grouped")
+                        .checked(self.skins_grouped)
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            this.skins_grouped = *checked;
+                            this.collection_key.clear();
+                            this.persist_preferences();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ),
+                row(
+                    "服饰显示完整立绘",
+                    "服饰卡片优先展示全身立绘而非头像裁切",
+                    gpui_kit::component::switch::Switch::new("settings-skin-full-art")
+                        .checked(self.skin_full_art)
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            this.skin_full_art = *checked;
+                            this.collection_key.clear();
+                            this.persist_preferences();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ),
+                row(
+                    "培养计划显示绊心",
+                    "在培养页展示角色好感度绊心进度",
+                    gpui_kit::component::switch::Switch::new("settings-bond-hearts")
+                        .checked(self.bond_hearts)
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            this.bond_hearts = *checked;
+                            this.persist_preferences();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ),
+            ],
+        );
+        let summary = if self.library.characters.is_empty() {
+            "尚未导入素材".to_owned()
+        } else {
+            format!(
+                "已导入 {} 名角色 · {} 套服饰",
+                self.library.characters.len(),
+                self.library.skin_count()
+            )
+        };
+        let materials = section(
+            "素材与数据",
+            vec![
+                h_flex()
+                    .px_4()
+                    .py_3()
+                    .gap_4()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("本地素材库"),
+                            )
+                            .child(div().text_xs().text_color(p.muted).child(summary)),
+                    )
+                    .child(
+                        Button::new("settings-source")
+                            .outline()
+                            .small()
+                            .icon(IconName::FolderOpen)
+                            .label("管理素材来源")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_package(cx))),
+                    )
+                    .into_any_element(),
+                row(
+                    "本地数据目录",
+                    "查看已导入素材、缓存与配置文件",
+                    Button::new("settings-data-dir")
+                        .outline()
+                        .small()
+                        .icon(IconName::ArrowUpRight)
+                        .label("打开目录")
+                        .on_click(cx.listener(|_, _, _, _| {
+                            let dir = model::state_dir();
+                            #[cfg(windows)]
+                            {
+                                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                            }
+                            #[cfg(not(windows))]
+                            {
+                                let _ = &dir;
+                            }
+                        }))
+                        .into_any_element(),
+                ),
+            ],
+        );
+        FormDialog::new(
+            text::SETTINGS,
+            "外观、浏览偏好与本地素材管理",
+            v_flex()
+                .gap_4()
+                .child(appearance)
+                .child(browsing)
+                .child(materials),
+            div(),
+            p,
+        )
+        .back(self.dialog_back(cx))
+        .no_actions()
         .into_any_element()
     }
 }

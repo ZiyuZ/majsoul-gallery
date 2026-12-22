@@ -26,6 +26,7 @@ pub struct Settings {
     pub skins_grouped: bool,
     pub skin_full_art: bool,
     pub descending: bool,
+    pub home_characters_descending: bool,
     pub sidebar_compact: bool,
     pub login_username: String,
     pub remember_password: bool,
@@ -52,6 +53,9 @@ impl Settings {
             skins_grouped: value["skins_grouped"].as_bool().unwrap_or(true),
             skin_full_art: value["skin_full_art"].as_bool().unwrap_or(false),
             descending: value["descending"].as_bool().unwrap_or(false),
+            home_characters_descending: value["home_characters_descending"]
+                .as_bool()
+                .unwrap_or(false),
             sidebar_compact: value["sidebar_compact"].as_bool().unwrap_or(false),
             login_username: value["login_username"].as_str().unwrap_or_default().into(),
             remember_password: value["remember_password"].as_bool().unwrap_or(false),
@@ -91,6 +95,7 @@ impl Settings {
                 "skins_grouped": self.skins_grouped,
                 "skin_full_art": self.skin_full_art,
                 "descending": self.descending,
+                "home_characters_descending": self.home_characters_descending,
                 "sidebar_compact": self.sidebar_compact,
                 "login_username": self.login_username,
                 "remember_password": self.remember_password,
@@ -116,6 +121,7 @@ mod tests {
         assert!(settings.bond_hearts);
         assert!(settings.skins_grouped);
         assert!(!settings.descending);
+        assert!(!settings.home_characters_descending);
         assert!(!settings.sidebar_compact);
         assert_eq!(settings.sync_minutes, 0);
         assert!(!settings.remember_password);
@@ -132,7 +138,7 @@ mod tests {
     fn restores_preferences_and_rejects_out_of_range_card_sizes() {
         let settings = Settings::from_json(json!({
             "dark": true, "card_sizes": {"characters":2,"illustrations":0}, "skins_grouped": false, "descending": true,
-            "sidebar_compact":true,"login_username":"雀士","sync_minutes":60,"training_columns":1,"bond_hearts":false
+            "home_characters_descending": true, "sidebar_compact":true,"login_username":"雀士","sync_minutes":60,"training_columns":1,"bond_hearts":false
         }));
         assert!(settings.dark);
         assert_eq!(settings.card_sizes[&CardView::Characters], 2);
@@ -141,6 +147,7 @@ mod tests {
         assert!(!settings.bond_hearts);
         assert!(!settings.skins_grouped);
         assert!(settings.descending);
+        assert!(settings.home_characters_descending);
         assert!(settings.sidebar_compact);
         assert_eq!(settings.login_username, "雀士");
         assert_eq!(settings.sync_minutes, 60);

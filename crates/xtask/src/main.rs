@@ -32,7 +32,7 @@ fn main() -> Result<()> {
                 extract(&fs::read(&archive)?, &runtime)?;
             }
             let count = patch_runtime(&runtime)?;
-            println!("rusty_spine 0.8.0 ready; applied {count} fixes.\n{BUILD}");
+            println!("rusty_spine 0.8.0 ready; applied {count} fixes.\nPlease run:\n{BUILD}");
             Ok(())
         }
         [] => {

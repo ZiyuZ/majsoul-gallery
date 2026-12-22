@@ -168,6 +168,7 @@ pub struct Gallery {
     skin_full_art: bool,
     only_animated_skins: bool,
     descending: bool,
+    home_characters_descending: bool,
     sidebar_compact: bool,
     collection_list: ListState,
     collection_key: String,
@@ -307,6 +308,7 @@ impl Gallery {
             skin_full_art: preferences.skin_full_art,
             only_animated_skins: false,
             descending: preferences.descending,
+            home_characters_descending: preferences.home_characters_descending,
             sidebar_compact: preferences.sidebar_compact,
             collection_list: ListState::new(0, ListAlignment::Top, px(400.)),
             collection_key: String::new(),
@@ -456,6 +458,7 @@ impl Gallery {
         preferences.skins_grouped = self.skins_grouped;
         preferences.skin_full_art = self.skin_full_art;
         preferences.descending = self.descending;
+        preferences.home_characters_descending = self.home_characters_descending;
         preferences.sidebar_compact = self.sidebar_compact;
         if !self.library.root.as_os_str().is_empty() {
             preferences.assets = Some(self.library.root.clone());
@@ -487,8 +490,11 @@ impl Gallery {
         self.skin = 0;
         cx.notify();
     }
-    fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.dark = !self.dark;
+    fn set_theme(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dark == dark {
+            return;
+        }
+        self.dark = dark;
         self.preview_background = None;
         Theme::change(
             if self.dark {
@@ -500,7 +506,11 @@ impl Gallery {
             cx,
         );
         configure_theme(cx, self.dark);
+        self.persist_preferences();
         cx.notify();
+    }
+    fn toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_theme(!self.dark, window, cx);
     }
     fn favorite_indicator(&self, id: &str, p: Palette) -> AnyElement {
         let favorite = self.account.is_connected()
