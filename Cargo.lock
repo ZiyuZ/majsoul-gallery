@@ -4272,7 +4272,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
 name = "majsoul-api"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -4294,7 +4294,7 @@ dependencies = [
 
 [[package]]
 name = "majsoul-assets"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "aes",
  "anyhow",
@@ -4312,7 +4312,7 @@ dependencies = [
 
 [[package]]
 name = "majsoul-gallery"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -9204,7 +9204,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "flate2",
